@@ -9,9 +9,11 @@ const btnNext = document.getElementById('btn-next');
 
 function makeOffer() {
   const wIds = Object.keys(WEAPONS);
-  const iIds = Object.keys(ITEMS);
+  const iIds = Object.keys(ITEMS).filter(id => !itemBlocked(id));
   if (Math.random() < 0.5) {
-    const id = wIds[Math.floor(Math.random() * wIds.length)];
+    const owned = [...new Set(G.player.weapons.filter(w => w.tier < WEAPONS[w.id].maxTier).map(w => w.id))];
+    const candidates = owned.length && (G.player.weapons.length >= MAX_WEAPONS || Math.random() < 0.65) ? owned : wIds;
+    const id = candidates[Math.floor(Math.random() * candidates.length)];
     return { kind: 'weapon', id, price: weaponPrice(id), sold: false, locked: false };
   }
   const id = iIds[Math.floor(Math.random() * iIds.length)];
@@ -25,7 +27,7 @@ function rollOffers() {
 }
 
 function openShop() {
-  G.rerollCost = 4 + G.wave;
+  G.rerollCost = 4 + Math.floor(G.wave / 3);
   rollOffers();
   shopEl.classList.remove('hidden');
   renderShop();
@@ -84,10 +86,9 @@ function fuseSameWeapons() {
   });
   let fused = 0;
   for (const id in wById) {
-    const list = wById[id];
+    const list = wById[id].filter(w => w.tier < WEAPONS[id].maxTier);
     while (list.length >= 2) {
       const a = list[0], b = list[1];
-      if (a.tier >= WEAPONS[id].maxTier || b.tier >= WEAPONS[id].maxTier) break;
       a.tier += b.tier;
       p.weapons.splice(p.weapons.indexOf(b), 1);
       list.splice(1, 1);
@@ -99,11 +100,12 @@ function fuseSameWeapons() {
 }
 
 function weaponRefund(w) {
-  // 大致估算 = 当波购买价 × 阶数 × 80%（含升级花费的总投入的约 80%）
-  return Math.max(1, Math.round(weaponPrice(w.id) * w.tier * 0.8));
+  // 基础价 × 阶数 × 80%（约等于总投入的 80%）
+  return Math.max(1, Math.round(WEAPONS[w.id].price * w.tier * 0.8));
 }
 
 function sellWeapon(idx) {
+  if (G.player.weapons.length <= 1) return;
   const w = G.player.weapons[idx];
   if (!w) return;
   G.gold += weaponRefund(w);

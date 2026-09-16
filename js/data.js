@@ -5,6 +5,7 @@ const MAX_WEAPONS = 6;
 
 const G = {
   state: 'menu',
+  endless: false,
   wave: 0,
   gold: 25,
   waveTimer: 0,
@@ -49,12 +50,12 @@ const WEAPONS = {
 };
 
 const ITEMS = {
-  armor:    { name: '护甲板',   price: 22, desc: '受到的伤害 -1',        apply: p => p.armor += 1 },
+  armor:    { name: '护甲板',   price: 22, desc: '护甲 +1（每点提供递减减伤）',        apply: p => p.armor += 1 },
   heart:    { name: '大心脏',   price: 26, desc: '生命上限 +20 并回复 20', apply: p => { p.maxHp += 20; p.hp = Math.min(p.maxHp, p.hp + 20); } },
   coffee:   { name: '浓缩咖啡', price: 24, desc: '攻击速度 +10% (上限+100%)', apply: p => p.atkSpd = Math.min(2.0, p.atkSpd + 0.10) },
-  boots:    { name: '跑鞋',     price: 18, desc: '移动速度 +8%',         apply: p => p.speed *= 1.08 },
+  boots:    { name: '跑鞋',     price: 18, desc: '移动速度 +8%（上限320）',         apply: p => p.speed = Math.min(320, p.speed * 1.08) },
   magnet:   { name: '磁铁',     price: 15, desc: '拾取范围 +40',         apply: p => p.pickup += 40 },
-  dumbbell: { name: '哑铃',     price: 28, desc: '所有伤害 +15%',        apply: p => p.dmgMult += 0.15 },
+  dumbbell: { name: '哑铃',     price: 28, desc: '所有伤害 ×1.15',        apply: p => p.dmgMult *= 1.15 },
   leaf:     { name: '再生叶',   price: 30, desc: '每秒回复 0.6 生命',    apply: p => p.regen += 0.6 },
   tree:     { name: '摇钱树',   price: 25, desc: '每波结束额外获得 波数×10 金币（每持有一棵 +5）', apply: p => {} },
   inferno:  { name: '燃烧火箭', price: 50, desc: '强化火箭筒：爆炸留下燃烧池（半径=爆炸范围，伤害=火箭伤害40%）', apply: p => {} },
@@ -102,39 +103,45 @@ function weaponStats(w) {
   const t = w.tier - 1;
   return {
     dmg: d.dmg * Math.pow(1.5, t),
-    cd: d.cd * Math.pow(0.9, t),
+    cd: Math.max(0.08, d.cd * Math.pow(0.94, t)),
     range: d.range + t * 20,
   };
 }
 
 function weaponPrice(id) {
-  return Math.round(WEAPONS[id].price * Math.pow(1.15, Math.max(0, G.wave - 1)));
+  return Math.round(WEAPONS[id].price * Math.pow(1.055, Math.max(0, G.wave - 1)));
 }
 function itemPrice(id) {
   const n = (G.player && G.player.items && G.player.items[id]) || 0;
-  return Math.round(ITEMS[id].price * Math.pow(1.15, Math.max(0, G.wave - 1)) * Math.pow(1.15, n));
+  return Math.round(ITEMS[id].price * Math.pow(1.055, Math.max(0, G.wave - 1)) * Math.pow(1.18, n));
 }
 
+// 固定世界曲线：购入道具和击杀 Boss 不会反向惩罚玩家。
 function enemyHpScale(wave) {
-  let v = 1.0;
-  for (let w = 2; w <= wave; w++) {
-    if (w === 11) { v *= 3; continue; }
-    if (w === 21) { v *= 3; continue; }
-    let g;
-    if (w <= 10) g = 0.15;
-    else if (w <= 25) g = 0.30;
-    else g = Math.max(0.10, 0.20 - (w - 26) * 0.04);
-    v *= 1 + g;
-  }
-  return v * Math.pow(1.5, G.bossKilled);
+  const w = Math.max(1, wave);
+  return Math.pow(1.10, Math.min(w - 1, 7))
+    * Math.pow(1.20, Math.max(0, Math.min(w - 8, 12)))
+    * Math.pow(1.07, Math.max(0, Math.min(w - 20, 10)))
+    * Math.pow(1.24, Math.max(0, w - 30));
+}
+
+function enemyDamageScale(wave) {
+  return (1 + 0.045 * (Math.min(wave, 30) - 1)) * Math.pow(1.10, Math.max(0, wave - 30));
 }
 
 function bossHpScale(wave) {
-  const base = enemyHpScale(wave);
-  if (wave === 10) return base * 2;
-  if (wave === 20) return base * 15;
-  if (wave === 30) return base * 30;
-  return base;
+  // 总血量：10波9000、20波65000、30波360000；双Boss各半。
+  if (wave <= 20) return 2.5 * Math.pow(65000 / 9000, (wave - 10) / 10);
+  return (65000 / BOSS_BASE_HP) * Math.pow(360000 / 65000, (Math.min(wave, 30) - 20) / 10)
+    * Math.pow(1.24, Math.max(0, wave - 30));
+}
+
+function wavePressure(wave) {
+  return {
+    count: Math.min(7, 1 + Math.floor(wave / 5)),
+    interval: Math.max(0.34, 1.1 * Math.pow(0.958, wave - 1)),
+    speed: 1 + Math.min(0.45, Math.max(0, wave - 30) * 0.008),
+  };
 }
 
 const RUNLOG_KEY = '2dbrotato_runlog_v1';

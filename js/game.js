@@ -31,12 +31,14 @@ function startGame() {
   menuEl.classList.add('hidden');
   G.player = newPlayer();
   G.wave = 0;
+  G.endless = false;
   G.gold = 25;
   G.kills = 0;
   G.itemsBought = 0;
   G.bossKilled = 0;
   G.offers = [];
   G.speedMul = 1;
+  G.gameTime = 0;
   btnSpeed.textContent = '1x';
   startRunLog();
   startWave();
@@ -59,6 +61,7 @@ function startWave() {
   G.hazards = [];
   G.lasers = [];
   G.shake = 0;
+  G.waveComplete = false;
   G.boss = null;
   G.spawnTimer = 0.5;
   p.x = W / 2; p.y = H / 2;
@@ -78,7 +81,7 @@ function endWave() {
   const dur = waveElapsed();
   recordWaveEnd(dur);
   G.state = 'shop';
-  G.gold += 8 + G.wave * 2;
+  G.gold += 24 + G.wave * 5;
   // 摇钱树年金：波数 × (10 + 5 × (持有数 - 1))
   const trees = (G.player.items.tree || 0);
   if (trees > 0) {
@@ -91,7 +94,7 @@ function endWave() {
     SFX.buy();
   }
   for (const pk of G.pickups) if (pk.type === 'gold') collectPickup(pk);
-  if (G.wave >= MAX_WAVE) { victory(); return; }
+  if (G.wave >= MAX_WAVE && !G.endless) { victory(); return; }
   openShop();
 }
 
@@ -128,7 +131,7 @@ function spawnEnemy() {
   else { x = W + 20; y = rand(0, H); }
 
   const hpScale = enemyHpScale(G.wave);
-  const dmgScale = 1 + 0.05 * (G.wave - 1);
+  const dmgScale = enemyDamageScale(G.wave);
   const elite = G.wave >= 3 && Math.random() < 0.05;
   // 第 20 波后 5% 概率出现 mega 精英（血量原 elite 3 倍）
   const mega = elite && G.wave >= 21 && Math.random() < 0.3;
@@ -139,7 +142,7 @@ function spawnEnemy() {
     hp: def.hp * hpScale * hpMul,
     maxHp: def.hp * hpScale * hpMul,
     dmg: def.dmg * dmgScale * (mega ? 2 : elite ? 1.5 : 1),
-    speed: def.speed * rand(0.9, 1.1),
+    speed: def.speed * rand(0.9, 1.1) * wavePressure(G.wave).speed,
     hitCd: 0, shootCd: rand(1, 2.5),
     elite, mega,
   });
@@ -151,7 +154,7 @@ function makeBoss(def, x, y) {
   const boss = {
     x, y, r: def.r, def, isBoss: true,
     hp: BOSS_BASE_HP * hps, maxHp: BOSS_BASE_HP * hps,
-    dmg: def.dmg * (1 + 0.05 * (G.wave - 1)),
+    dmg: def.dmg * (enemyDamageScale(G.wave)),
     speed: def.speed * (aggressive ? 1.15 : 1),
     hitCd: 0, aggressive,
     state: 'move', stateT: 2.4, vx: 0, vy: 0,
@@ -174,7 +177,7 @@ function spawnBoss() {
   SFX.bossSpawn();
 
   // 第 30 波同时面对两个不同 Boss
-  if (G.wave === 30) {
+  if (G.wave >= 30) {
     const remain = ids.filter(k => k !== def.ai);
     const def2 = BOSSES[remain[Math.floor(Math.random() * remain.length)]];
     const boss2 = makeBoss(def2, W / 2, H - 100);
@@ -237,7 +240,7 @@ function bossChargeCommon(e, dt, p) {
     if (e.stateT <= 0) {
       e.state = 'move';
       e.stateT = 2.4;
-      e.chargeT = 4 + Math.random() * 2;
+      e.chargeT = e.aggressive ? (2 + Math.random() * 1.5) : (4 + Math.random() * 2);
       e.vx = 0; e.vy = 0;
     }
   }
@@ -279,7 +282,7 @@ function updateBoss(e, dt, p) {
     // 召唤 minions
     e.aiT -= dt;
     if (e.aiT <= 0) {
-      e.aiT = 4.2;
+      e.aiT = e.aggressive ? 3.3 : 4.2;
       e.flash = 0.15;
       const pool = ['zombie', 'bat', 'shooter'];
       for (let i = 0; i < 3; i++) {
@@ -292,8 +295,8 @@ function updateBoss(e, dt, p) {
           y: clamp(e.y + Math.sin(sa) * 60, 10, H - 10),
           r: def.r, def, id: mid,
           hp: def.hp * hps, maxHp: def.hp * hps,
-          dmg: def.dmg * (1 + 0.05 * (G.wave - 1)),
-          speed: def.speed * rand(0.9, 1.1),
+          dmg: def.dmg * (enemyDamageScale(G.wave)),
+          speed: def.speed * rand(0.9, 1.1) * wavePressure(G.wave).speed,
           hitCd: 0, shootCd: rand(1, 2.5),
         });
       }
@@ -302,7 +305,7 @@ function updateBoss(e, dt, p) {
     // 紫火喷吐：每隔 6-8 秒在玩家附近落 4 个紫火坑
     e.flameT -= dt;
     if (e.flameT <= 0) {
-      e.flameT = 7 + Math.random() * 2;
+      e.flameT = e.aggressive ? (4.5 + Math.random() * 1.5) : (7 + Math.random() * 2);
       e.flash = 0.2;
       for (let i = 0; i < 4; i++) {
         const tx = clamp(p.x + rand(-90, 90), 30, W - 30);
@@ -340,7 +343,7 @@ function updateBoss(e, dt, p) {
     // 激光：朝玩家方向约 8-10 秒一次，0.5s 预警光束
     e.laserT -= dt;
     if (e.laserT <= 0) {
-      e.laserT = 9 + Math.random() * 2;
+      e.laserT = e.aggressive ? (6 + Math.random() * 2) : (9 + Math.random() * 2);
       const ang = Math.atan2(p.y - e.y, p.x - e.x);
       spawnLaser(e.x, e.y, ang, 0.5, 0.7, e.dmg);
     }
@@ -404,10 +407,14 @@ function splitFlash(x, y, angle) {
 }
 
 function damageEnemy(e, dmg, crit) {
+  if (e.dead || G.state !== 'play') return;
   if (e.def.armor) dmg *= (1 - e.def.armor);
   e.hp -= dmg;
   e.flash = 0.1;
   SFX.enemyHit();
+  if (crit) SFX.critical();
+  if (crit || !e.textAt || G.gameTime - e.textAt > 0.12) {
+  e.textAt = G.gameTime;
   G.texts.push({
     x: e.x + rand(-8, 8), y: e.y - e.r - 4,
     txt: (crit ? '暴击 ' : '') + Math.round(dmg),
@@ -415,12 +422,12 @@ function damageEnemy(e, dmg, crit) {
     vy: crit ? -70 : -50, life: crit ? 0.8 : 0.6, maxLife: crit ? 0.8 : 0.6,
     size: crit ? 18 : 13,
   });
+  }
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     G.kills++;
     SFX.enemyDie();
     if (e.isBoss) {
-      G.boss = null;
       G.bossKilled++;
       G.shake = 0.5;
       boom(e.x, e.y, e.def.color, 40, 6);
@@ -434,7 +441,12 @@ function damageEnemy(e, dmg, crit) {
       }
       G.pickups.push({ x: e.x, y: e.y, type: 'heal', value: 0 });
       recordBossKill(waveElapsed());
-      endWave();
+      // 第 30 波双 Boss：仅当所有 Boss 阵亡才结束波次
+      const otherBosses = G.enemies.filter(en => en.isBoss && !en.dead && en !== e);
+      if (otherBosses.length === 0) {
+        G.boss = null;
+        G.waveComplete = true;
+      }
       return;
     }
     recordEnemyKill(waveElapsed());
@@ -463,6 +475,7 @@ function damageEnemy(e, dmg, crit) {
 }
 
 function collectPickup(pk) {
+  if (pk.dead) return;
   const p = G.player;
   if (pk.type === 'gold') {
     G.gold += Math.max(1, pk.value);
@@ -506,6 +519,7 @@ function fireWeapon(w, target) {
   const t = w.tier - 1;
   const baseAngle = Math.atan2(target.y - p.y, target.x - p.x);
   w.angle = baseAngle;
+  SFX.shoot(w.id);
   for (let i = 0; i < 3; i++) {
     const ma = baseAngle + rand(-0.3, 0.3);
     G.particles.push({
@@ -637,10 +651,13 @@ function spawnPool(x, y, r, time, dps) {
 
 function update(dt) {
   if (G.state !== 'play') return;
+  if (G.waveComplete) { endWave(); return; }
   const p = G.player;
 
+  G.gameTime += dt;
   G.waveTimer -= dt;
-  if (G.boss) {
+  const anyBossAlive = G.enemies.some(en => en.isBoss && !en.dead);
+  if (anyBossAlive) {
     G.waveTimer = Math.max(G.waveTimer, 1);
   } else if (G.waveTimer <= 0) {
     endWave();
@@ -664,9 +681,10 @@ function update(dt) {
 
   G.spawnTimer -= dt;
   if (G.spawnTimer <= 0) {
-    const count = 1 + Math.floor(G.wave / 4);
+    const pressure = wavePressure(G.wave);
+    const count = Math.min(pressure.count, Math.max(0, 180 - G.enemies.length));
     for (let i = 0; i < count; i++) spawnEnemy();
-    G.spawnTimer = Math.max(0.22, 0.95 * Math.pow(0.93, G.wave - 1)) * (G.boss ? 2.5 : 1);
+    G.spawnTimer = pressure.interval * (anyBossAlive ? 2.5 : 1);
   }
 
   for (const w of p.weapons) {
@@ -675,6 +693,7 @@ function update(dt) {
     const range = weaponStats(w).range;
     let best = null, bestD = range * range;
     for (const e of G.enemies) {
+      if (e.dead) continue;
       const d2 = dist2(p.x, p.y, e.x, e.y);
       if (d2 < bestD) { bestD = d2; best = e; }
     }
@@ -761,7 +780,7 @@ function update(dt) {
           if (b.split && Math.random() < b.split) {
             const pistolW = p.weapons.find(w => w.id === 'pistol');
             const pt = pistolW ? pistolW.tier : 1;
-            const sdmg = WEAPONS.pistol.dmg * Math.pow(1.5, pt - 1) * 1.5;
+            const sdmg = WEAPONS.pistol.dmg * Math.pow(1.5, pt - 1) * p.dmgMult * 1.5;
             for (let i = 0; i < 2; i++) {
               const sa = b.angle + rand(-1.1, 1.1);
               G.bullets.push(makeBullet('pistol', b.x, b.y, sa, pt, 1, {
@@ -801,7 +820,14 @@ function update(dt) {
       }
       // 被冻住时不移动、不攻击、亦无法接触伤害玩家
       if (e.hitCd > 0) e.hitCd -= dt;
-      if (e.burnTime > 0) e.burnTime -= dt;
+      if (e.burnTime > 0) {
+        e.hp -= e.burnDps * dt;
+        e.burnTime -= dt;
+        if (Math.random() < 0.5)
+          G.particles.push({ x: e.x + rand(-e.r, e.r), y: e.y + rand(-e.r, e.r),
+            vx: rand(-10, 10), vy: rand(-30, -10), r: rand(2, 3), color: '#ff6b35',
+            life: 0.3, maxLife: 0.3 });
+      }
       if (e.slowTime > 0) e.slowTime -= dt;
       continue;
     }
@@ -829,7 +855,7 @@ function update(dt) {
         G.ebullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * bv, vy: Math.sin(a) * bv, dmg: e.dmg, life: 3 });
       }
     } else if (e.def.zigzag) {
-      const za = a + Math.sin(performance.now() * 0.01 + e.x * 0.1) * 0.8;
+      const za = a + Math.sin(G.gameTime * 0.01 + e.x * 0.1) * 0.8;
       e.x += Math.cos(za) * spd * dt;
       e.y += Math.sin(za) * spd * dt;
     } else {
@@ -989,10 +1015,10 @@ function update(dt) {
   G.bullets = G.bullets.filter(b => !b.dead);
   G.ebullets = G.ebullets.filter(b => !b.dead);
   G.pickups = G.pickups.filter(pk => !pk.dead);
-  G.particles = G.particles.filter(pt => !pt.dead);
-  G.texts = G.texts.filter(tx => !tx.dead);
-  G.trails = G.trails.filter(tr => !tr.dead);
-  G.rings = G.rings.filter(rg => !rg.dead);
+  G.particles = G.particles.filter(pt => !pt.dead).slice(-900);
+  G.texts = G.texts.filter(tx => !tx.dead).slice(-100);
+  G.trails = G.trails.filter(tr => !tr.dead).slice(-450);
+  G.rings = G.rings.filter(rg => !rg.dead).slice(-80);
   G.lightnings = G.lightnings.filter(lt => !lt.dead);
   G.pools = G.pools.filter(pl => !pl.dead);
   G.hazards = G.hazards.filter(hz => !hz.dead);
@@ -1002,7 +1028,8 @@ function update(dt) {
 function hurtPlayer(dmg, noShake) {
   const p = G.player;
   if (!p || p.dead) return;
-  const real = Math.max(1, dmg - p.armor);
+  if (G.state !== 'play' || G.waveComplete || p.hurtCd > 0) return;
+  const real = Math.max(1, dmg / (1 + p.armor * 0.075));
   p.hp -= real;
   p.hurtCd = 0.4;
   if (!noShake) G.shake = 0.25;
@@ -1041,3 +1068,15 @@ btnSpeed.onclick = () => {
   G.speedMul = SPEED_LEVELS[i];
   btnSpeed.textContent = `${G.speedMul}x`;
 };
+
+// 通关存档保留；无尽作为带构筑快照的新挑战记录。
+document.getElementById('btn-endless').onclick = () => {
+  victoryEl.classList.add('hidden');
+  G.endless = true;
+  startRunLog();
+  G.curRun.mode = 'endless';
+  G.curRun.startBuild = snapshotPlayer(G.player);
+  G.state = 'shop';
+  openShop();
+};
+addEventListener('blur', () => { for (const k in keys) delete keys[k]; });

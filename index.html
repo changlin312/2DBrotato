@@ -127,6 +127,7 @@
 <body>
 <div id="wrap">
   <canvas id="cv" width="960" height="640"></canvas>
+  <button id="btn-sound" style="position:absolute;right:78px;top:8px;z-index:6;padding:6px 10px;margin:0;font-size:14px">音效：开</button>
   <button id="btn-speed">1x</button>
 
   <div id="menu" class="overlay">
@@ -135,7 +136,7 @@
       WASD / 方向键 移动，武器自动索敌射击<br>
       每波三十秒敌潮，幸存后入商铺购械置宝<br>
       每逢十波，年兽 · 道士 · 机关傀儡 随机现身<br>
-      坚守三十波，便可破阵而出
+      坚守三十波，便可破阵而出；通关后可继续无尽挑战
     </div>
     <button id="btn-start">入 阵</button>
     <button id="btn-dash" onclick="window.open('dashboard.html','_blank')">功勋榜</button>
@@ -163,6 +164,7 @@
   <div id="victory" class="overlay hidden">
     <h1 class="victory-h1">破 阵 而 出</h1>
     <div class="sub" id="v-info"></div>
+    <button id="btn-endless">继续无尽 · 难度持续攀升</button>
     <button id="btn-menu">回到主界面</button>
   </div>
 </div>

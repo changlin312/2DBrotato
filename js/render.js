@@ -8,6 +8,11 @@ bgCanvas.width = W; bgCanvas.height = H;
   const g = bgCanvas.getContext('2d');
   g.fillStyle = '#17120d';
   g.fillRect(0, 0, W, H);
+  const light = g.createRadialGradient(W * 0.5, H * 0.45, 20, W * 0.5, H * 0.45, 570);
+  light.addColorStop(0, 'rgba(128,95,48,0.10)');
+  light.addColorStop(1, 'rgba(0,0,0,0.30)');
+  g.fillStyle = light;
+  g.fillRect(0, 0, W, H);
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   g.strokeStyle = 'rgba(232,176,75,0.045)';
@@ -35,21 +40,43 @@ bgCanvas.width = W; bgCanvas.height = H;
   }
 })();
 
+// 缓存柔光，避免为每枚金币每帧创建径向渐变。
+const lootGlow = document.createElement('canvas');
+lootGlow.width = lootGlow.height = 32;
+{
+  const g = lootGlow.getContext('2d');
+  const glow = g.createRadialGradient(16, 16, 1, 16, 16, 16);
+  glow.addColorStop(0, '#ffd57950'); glow.addColorStop(1, '#ffd57900');
+  g.fillStyle = glow; g.fillRect(0, 0, 32, 32);
+}
+
 function render() {
   ctx.clearRect(0, 0, W, H);
 
   ctx.save();
   if (G.shake > 0) {
-    const s = G.shake * 14;
+    const s = Math.min(4, G.shake * 10);
     ctx.translate(rand(-s, s), rand(-s, s));
   }
 
   ctx.drawImage(bgCanvas, 0, 0);
+  ctx.strokeStyle = '#b8904840';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(7, 7, W - 14, H - 14);
 
   if (!G.player) { ctx.restore(); return; }
   const p = G.player;
 
+  // 低血量使用柔和边缘暗红，避免覆盖敌方预警。
+  if (p.hp / p.maxHp < 0.3) {
+    const vignette = ctx.createRadialGradient(W / 2, H / 2, 190, W / 2, H / 2, 560);
+    vignette.addColorStop(0, 'transparent');
+    vignette.addColorStop(1, `rgba(170,25,35,${0.22 + Math.sin((G.gameTime || 0) * 4) * 0.06})`);
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+  }
   for (const pk of G.pickups) {
+    if (pk.type === 'gold') ctx.drawImage(lootGlow, pk.x - 16, pk.y - 16);
     ctx.fillStyle = pk.type === 'heal' ? '#57cc99' : '#e8b04b';
     ctx.beginPath();
     const r = pk.type === 'heal' ? 6 : Math.min(7, 3.5 + pk.value * 0.3);
@@ -91,12 +118,17 @@ function render() {
     ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
     ctx.fillStyle = pt.color;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, pt.r * (0.45 + 0.55 * clamp(pt.life / pt.maxLife, 0, 1)), 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
 
   for (const e of G.enemies) {
+    if (e.dead) continue;
+    ctx.fillStyle = '#00000045';
+    ctx.beginPath();
+    ctx.ellipse(e.x, e.y + e.r * 0.65, e.r * 0.85, e.r * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
     if (e.isBoss && e.def.ai === 'bulletlord') {
       if (e.warnRings > 0) {
         ctx.globalAlpha = 0.35 + 0.15 * Math.sin(performance.now() * 0.02);
@@ -623,16 +655,22 @@ function drawHUD(p) {
   ctx.textAlign = 'center';
   ctx.font = 'bold 20px sans-serif';
   ctx.fillStyle = '#f5e6c8';
-  ctx.fillText(`第 ${G.wave} / ${MAX_WAVE} 波`, W / 2, 32);
-  if (G.boss && !G.boss.dead) {
-    const b = G.boss;
-    ctx.fillStyle = '#000a';
-    ctx.fillRect(W / 2 - 180, 42, 360, 18);
-    ctx.fillStyle = b.def.color;
-    ctx.fillRect(W / 2 - 178, 44, 356 * clamp(b.hp / b.maxHp, 0, 1), 14);
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillStyle = '#f5e6c8';
-    ctx.fillText(`BOSS · ${b.def.name}`, W / 2, 55);
+  ctx.fillText(G.endless ? `无尽 · 第 ${G.wave} 波` : `第 ${G.wave} / ${MAX_WAVE} 波`, W / 2, 32);
+  ctx.font = '12px sans-serif';
+  ctx.fillStyle = '#bfa780';
+  ctx.fillText(G.endless ? '无尽试炼 · 敌军持续强化' : G.wave <= 8 ? '初入阵 · 积蓄力量' : G.wave <= 20 ? '鏖战 · 完善构筑' : '破阵 · 火力全开', W / 2, 92);
+  const aliveBosses = G.enemies.filter(en => en.isBoss && !en.dead);
+  if (aliveBosses.length > 0) {
+    aliveBosses.forEach((b, bi) => {
+      const yOff = bi * 20;
+      ctx.fillStyle = '#000a';
+      ctx.fillRect(W / 2 - 180, 42 + yOff, 360, 18);
+      ctx.fillStyle = b.def.color;
+      ctx.fillRect(W / 2 - 178, 44 + yOff, 356 * clamp(b.hp / b.maxHp, 0, 1), 14);
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillStyle = '#f5e6c8';
+      ctx.fillText(`BOSS · ${b.def.name}`, W / 2, 55 + yOff);
+    });
   } else {
     ctx.font = 'bold 28px sans-serif';
     ctx.fillStyle = G.waveTimer < 6 ? '#ff5d5d' : '#e8b04b';

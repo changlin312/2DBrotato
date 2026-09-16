@@ -1,10 +1,32 @@
 // 音频 —— 全 Web Audio 合成。中式五声音阶（宫商角徵羽）+ 锣鼓铃笛。
-let AC = null;
+let AC = null, master = null;
+let voices = 0;
+const soundTimes = {};
+const noiseCache = new Map();
+function soundGate(id, ms) {
+  const now = performance.now();
+  if (now - (soundTimes[id] ?? -Infinity) < ms) return false;
+  soundTimes[id] = now;
+  return true;
+}
 let lastHitSfx = 0;
 
 function audioCtx() {
-  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
-  if (AC.state === 'suspended') AC.resume();
+  if (!AC) {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return null;
+    AC = new Audio();
+    master = AC.createGain();
+    master.gain.value = 0.65;
+    const limiter = AC.createDynamicsCompressor();
+    limiter.threshold.value = -18;
+    limiter.knee.value = 12;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.12;
+    master.connect(limiter); limiter.connect(AC.destination);
+  }
+  if (AC.state === 'suspended') AC.resume().catch(() => {});
   return AC;
 }
 
@@ -18,6 +40,7 @@ const PENTA = {
 
 function tone(freq, dur, type, vol, slide, delay) {
   const c = audioCtx();
+  if (!c || voices >= 64) return;
   const t0 = c.currentTime + (delay || 0);
   const o = c.createOscillator();
   const g = c.createGain();
@@ -28,18 +51,25 @@ function tone(freq, dur, type, vol, slide, delay) {
   g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
   g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
   o.connect(g);
-  g.connect(c.destination);
+  g.connect(master);
+  voices++;
+  o.onended = () => { voices--; o.disconnect(); g.disconnect(); };
   o.start(t0);
   o.stop(t0 + dur + 0.05);
 }
 
 function noiseBurst(dur, vol, freq, delay) {
   const c = audioCtx();
+  if (!c || voices >= 64) return;
   const t0 = c.currentTime + (delay || 0);
   const len = Math.floor(c.sampleRate * dur);
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  let buf = noiseCache.get(len);
+  if (!buf) {
+    buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    noiseCache.set(len, buf);
+  }
   const src = c.createBufferSource();
   src.buffer = buf;
   const filter = c.createBiquadFilter();
@@ -49,7 +79,9 @@ function noiseBurst(dur, vol, freq, delay) {
   const g = c.createGain();
   g.gain.setValueAtTime(vol, t0);
   g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-  src.connect(filter); filter.connect(g); g.connect(c.destination);
+  src.connect(filter); filter.connect(g); g.connect(master);
+  voices++;
+  src.onended = () => { voices--; src.disconnect(); filter.disconnect(); g.disconnect(); };
   src.start(t0);
 }
 
@@ -84,6 +116,23 @@ function flute(freq, dur, vol, delay) {
 }
 
 const SFX = {
+  shoot(id) {
+    if (!soundGate('shot', 45) || !soundGate('shot-' + id, 90)) return;
+    if (id === 'rocket' || id === 'shotgun' || id === 'molotov') {
+      drum(0.10, id === 'rocket' ? 75 : 115, 0.13);
+      noiseBurst(0.055, 0.07, 1800);
+    } else if (['laser', 'chain', 'frost'].includes(id)) {
+      tone(id === 'frost' ? 980 : 660, 0.055, 'sine', 0.045, 0.5);
+    } else {
+      noiseBurst(0.035, 0.055, id === 'sniper' ? 3800 : 2200);
+      tone(180, 0.045, 'triangle', 0.045, 0.4);
+    }
+  },
+  critical() {
+    if (!soundGate('critical', 100)) return;
+    tone(1250, 0.065, 'triangle', 0.075, 0.35);
+    drum(0.10, 95, 0.10);
+  },
   enemyHit() {
     const now = performance.now();
     if (now - lastHitSfx < 45) return;
@@ -91,6 +140,7 @@ const SFX = {
     drum(0.09, 130 + Math.random() * 60, 0.08);
   },
   enemyDie() {
+    if (!soundGate('enemyDie', 65)) return;
     drum(0.14, 90, 0.25);
     tone(PENTA.A3, 0.3, 'triangle', 0.06, 0.6);
   },
@@ -99,18 +149,22 @@ const SFX = {
     tone(PENTA.D3, 0.45, 'sawtooth', 0.08, 0.7);
   },
   coin() {
+    if (!soundGate('coin', 70)) return;
     const notes = [PENTA.D5, PENTA.E5, PENTA.G5, PENTA.A5];
     bell(notes[Math.floor(Math.random() * notes.length)], 0.06);
   },
   explosion() {
+    if (!soundGate('explosion', 100)) return;
     noiseBurst(0.5, 0.35, 1200);
     drum(0.25, 60, 0.5);
   },
   sniperHit() {
+    if (!soundGate('sniperHit', 80)) return;
     tone(PENTA.D6, 0.1, 'square', 0.1, 0.3);
     noiseBurst(0.06, 0.08, 3000);
   },
   laserHit() {
+    if (!soundGate('laserHit', 80)) return;
     tone(PENTA.A5, 0.12, 'sine', 0.1, 2.6);
     tone(PENTA.D6, 0.07, 'square', 0.04, 1.6);
   },
@@ -142,4 +196,11 @@ const SFX = {
     seq.forEach((f, i) => flute(f, 0.5, 0.1, i * 0.3));
     drum(0.2, 55, 1.0, seq.length * 0.3);
   },
+};
+
+document.getElementById('btn-sound').onclick = () => {
+  if (!audioCtx()) return;
+  const muted = master.gain.value > 0;
+  master.gain.setValueAtTime(muted ? 0 : 0.65, AC.currentTime);
+  document.getElementById('btn-sound').textContent = muted ? '音效：关' : '音效：开';
 };
