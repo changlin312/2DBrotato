@@ -22,7 +22,7 @@ document.getElementById('btn-menu').onclick = () => {
   G.player = null;
   G.enemies = []; G.bullets = []; G.ebullets = [];
   G.pickups = []; G.particles = []; G.texts = [];
-  G.trails = []; G.rings = []; G.pools = []; G.lightnings = [];
+  G.trails = []; G.rings = []; G.pools = []; G.lightnings = []; G.explosions = [];
   G.hazards = []; G.lasers = [];
   G.boss = null;
 };
@@ -560,6 +560,8 @@ function fireWeapon(w, target) {
 function explode(x, y, radius, dmg) {
   SFX.explosion();
   G.shake = Math.max(G.shake, 0.2);
+  G.explosions = G.explosions || [];
+  G.explosions.push({ x, y, r: radius, life: 0.38, maxLife: 0.38 });
   // 双层冲击光环（匹配实际爆炸半径）
   G.rings.push({ x, y, r: 5, maxR: radius, life: 0.4, maxLife: 0.4 });
   G.rings.push({ x, y, r: 5, maxR: radius * 0.7, life: 0.5, maxLife: 0.5 });
@@ -1021,6 +1023,13 @@ function update(dt) {
   G.rings = G.rings.filter(rg => !rg.dead).slice(-80);
   G.lightnings = G.lightnings.filter(lt => !lt.dead);
   G.pools = G.pools.filter(pl => !pl.dead);
+  if (G.explosions) {
+    for (const exp of G.explosions) {
+      exp.life -= dt;
+      if (exp.life <= 0) exp.dead = true;
+    }
+    G.explosions = G.explosions.filter(exp => !exp.dead);
+  }
   G.hazards = G.hazards.filter(hz => !hz.dead);
   G.lasers = G.lasers.filter(lz => !lz.dead);
 }

@@ -165,9 +165,11 @@ function renderShop() {
         dupBtn = `<button class="dupbtn" ${G.gold < o.price ? 'disabled' : ''}>另购副本</button>`;
       }
     }
+    const iconSrc = o.kind === 'weapon' ? `assets/sprites/weapon_${o.id}.png` : `assets/sprites/item_${o.id}.png`;
     card.innerHTML = `
       <button class="lockbtn ${o.locked ? 'locked' : ''}">${o.locked ? '已锁定' : '锁定'}</button>
       <div class="cname">${name}</div>
+      <img src="${iconSrc}" class="card-icon" alt="${name}" onerror="this.style.display='none'" />
       <div class="ctype">${type}${note ? ' · ' + note : ''}</div>
       <div class="cdesc">${desc}</div>
       <button class="buybtn" ${disabled ? 'disabled' : ''}>${o.sold ? '已购买' : o.price + ' 金币'}</button>
@@ -195,10 +197,10 @@ function renderShop() {
   const wtags = p.weapons.map(w => {
     const d = WEAPONS[w.id];
     const over = w.tier > d.maxTier ? ' ★' : '';
-    return `<span class="weapon-tag" style="border-left:3px solid ${d.color}">${d.name} T${w.tier}${over}</span>`;
+    return `<span class="weapon-tag" style="border-left:3px solid ${d.color}"><img src="assets/sprites/weapon_${w.id}.png" style="width:16px;height:16px;vertical-align:middle;margin-right:4px;image-rendering:pixelated" onerror="this.style.display='none'">${d.name} T${w.tier}${over}</span>`;
   }).join('');
   const itags = Object.entries(p.items).map(([id, n]) =>
-    `<span class="weapon-tag">${ITEMS[id].name}${n > 1 ? ' x' + n : ''}</span>`).join('');
+    `<span class="weapon-tag"><img src="assets/sprites/item_${id}.png" style="width:16px;height:16px;vertical-align:middle;margin-right:4px;image-rendering:pixelated" onerror="this.style.display='none'">${ITEMS[id].name}${n > 1 ? ' x' + n : ''}</span>`).join('');
   shopStats.innerHTML = `
     武器 (${p.weapons.length}/${MAX_WEAPONS}): ${wtags || '无'}<br>
     道具: ${itags || '无'}<br>
@@ -225,7 +227,7 @@ function renderShop() {
       row.className = 'wm-row';
       row.innerHTML = `
         <span class="wm-name" style="border-left:3px solid ${d.color}">
-          ${d.name} T${w.tier}${over ? ' ★' : ''}
+          <img src="assets/sprites/weapon_${w.id}.png" style="width:18px;height:18px;vertical-align:middle;margin-right:6px;image-rendering:pixelated" onerror="this.style.display='none'">${d.name} T${w.tier}${over ? ' ★' : ''}
         </span>
         <button class="wm-fuse" ${partner < 0 ? 'disabled' : ''} ${over ? 'disabled' : ''}>
           ${over ? '已超阶' : (partner >= 0 ? `合成 → T${w.tier + p.weapons[partner].tier}` : '不可合成')}

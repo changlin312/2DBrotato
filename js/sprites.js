@@ -279,15 +279,104 @@ const SPRITES = {};
   }
 })();
 
+// 像素贴图资源映射（高精度切分贴图）
+const IMAGE_ASSETS = {
+  // 角色与敌人
+  player: 'assets/sprites/player_idle.png',
+  player_down: 'assets/sprites/player_down.png',
+  zombie: 'assets/sprites/zombie.png',
+  bat: 'assets/sprites/bat.png',
+  slime: 'assets/sprites/slime.png',
+  tank: 'assets/sprites/tank.png',
+  spider: 'assets/sprites/spider.png',
+  shooter: 'assets/sprites/shooter.png',
+  bomber: 'assets/sprites/bomber.png',
+  shielder: 'assets/sprites/shielder.png',
+  hunter: 'assets/sprites/shooter.png',
+  // Boss
+  behemoth: 'assets/sprites/boss_nian.png',
+  summoner: 'assets/sprites/boss_summoner.png',
+  bulletlord: 'assets/sprites/boss_bulletlord.png',
+  // 武器贴图
+  weapon_pistol: 'assets/sprites/weapon_pistol.png',
+  weapon_smg: 'assets/sprites/weapon_smg.png',
+  weapon_shotgun: 'assets/sprites/weapon_shotgun.png',
+  weapon_sniper: 'assets/sprites/weapon_sniper.png',
+  weapon_rocket: 'assets/sprites/weapon_rocket.png',
+  weapon_flame: 'assets/sprites/weapon_flame.png',
+  // 投射物
+  bullet_laser: 'assets/sprites/bullet_laser.png',
+  bullet_rocket: 'assets/sprites/bullet_rocket.png',
+  bullet_ice: 'assets/sprites/bullet_ice.png',
+  bullet_emoji: 'assets/sprites/bullet_emoji.png',
+  bullet_boba: 'assets/sprites/bullet_boba.png',
+  // 掉落物
+  pickup_gold: 'assets/sprites/pickup_gold.png',
+  pickup_heal: 'assets/sprites/pickup_heal.png',
+  // 道具图标
+  item_armor: 'assets/sprites/item_armor.png',
+  item_heart: 'assets/sprites/item_heart.png',
+  item_coffee: 'assets/sprites/item_coffee.png',
+  item_boots: 'assets/sprites/item_boots.png',
+  item_magnet: 'assets/sprites/item_magnet.png',
+  item_dumbbell: 'assets/sprites/item_dumbbell.png',
+  item_leaf: 'assets/sprites/item_leaf.png',
+  item_tree: 'assets/sprites/item_tree.png',
+  item_inferno: 'assets/sprites/item_inferno.png',
+  item_clover: 'assets/sprites/item_clover.png',
+};
+
+// 预加载所有静态贴图（加载完成自动替换为真实图片）
+for (const [id, path] of Object.entries(IMAGE_ASSETS)) {
+  const img = new Image();
+  img.src = path;
+  img.onload = () => {
+    SPRITES[id] = img;
+  };
+}
+
+// 逐帧特效动画贴图库
+const VFX_ANIMATIONS = {
+  flame: [],
+  explosion: [],
+  lightning: [],
+  frost: [],
+};
+
+for (const anim of ['flame', 'explosion', 'lightning', 'frost']) {
+  for (let i = 0; i < 6; i++) {
+    const img = new Image();
+    img.src = `assets/sprites/vfx_${anim}_${i}.png`;
+    VFX_ANIMATIONS[anim].push(img);
+  }
+}
+
 function drawSprite(ctx, name, x, y, width, flip) {
   const c = SPRITES[name];
   if (!c) return false;
+  if (c instanceof HTMLImageElement && (!c.complete || c.naturalWidth === 0)) return false;
   const h = c.height * (width / c.width);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.translate(Math.round(x), Math.round(y));
   if (flip) ctx.scale(-1, 1);
   ctx.drawImage(c, Math.round(-width / 2), Math.round(-h / 2), Math.round(width), Math.round(h));
+  ctx.restore();
+  return true;
+}
+
+function drawVFX(ctx, animName, x, y, size, progress) {
+  const frames = VFX_ANIMATIONS[animName];
+  if (!frames || frames.length === 0) return false;
+  const p = Math.max(0, Math.min(0.999, progress));
+  const frameIdx = Math.floor(p * frames.length);
+  const img = frames[frameIdx];
+  if (!img || !img.complete || img.naturalWidth === 0) return false;
+  const h = img.height * (size / img.width);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.drawImage(img, Math.round(-size / 2), Math.round(-h / 2), Math.round(size), Math.round(h));
   ctx.restore();
   return true;
 }
